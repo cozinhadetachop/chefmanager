@@ -4,6 +4,7 @@ import Equipa from "./Equipa";
 import Chef from "./Chef";
 import { supabase } from "./supabaseClient";
 import { entrarComPin, perfilDaSessao, PERFIS, terminarSessao } from "./auth";
+import AvisoSobremesas from "./AvisoSobremesas";
 
 const cores = {
   verde: "#536b45",
@@ -181,9 +182,9 @@ export default function App() {
   }
 
   if (aIniciar) return <div style={estilos.pagina}>A iniciar…</div>;
-  if (perfil === "gerente") return <Gerente onLogout={logout} />;
-  if (perfil === "equipa") return <Equipa onLogout={logout} />;
-  if (perfil === "chef") return <Chef onLogout={logout} />;
+  if (perfil === "gerente") return <><AvisoSobremesas /><Gerente onLogout={logout} /></>;
+  if (perfil === "equipa") return <><AvisoSobremesas /><Equipa onLogout={logout} /></>;
+  if (perfil === "chef") return <><AvisoSobremesas /><Chef onLogout={logout} /></>;
 
   return (
     <main style={estilos.pagina}>
