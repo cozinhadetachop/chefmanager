@@ -39,15 +39,7 @@ export default function AvisoSobremesas() {
   const [erro, setErro] = useState("");
 
   async function carregar() {
-    const hoje = dataLocalISO();
-    const limite = adicionarDias(hoje, 2);
-
-    const { data, error } = await supabase
-      .from("rastreabilidade_sobremesas")
-      .select("id,identificacao,validade,stock,quantidade_unidades,responsavel")
-      .lte("validade", limite)
-      .order("validade", { ascending: true })
-      .limit(100);
+    const { data, error } = await supabase.rpc("sobremesas_alertas");
 
     if (error) {
       console.error("Não foi possível carregar alertas de sobremesas:", error);
@@ -56,11 +48,65 @@ export default function AvisoSobremesas() {
     }
 
     setErro("");
-    setSobremesas((data || []).filter(item => {
-      if (item.stock === null || item.stock === undefined || item.stock === "") return true;
-      const stock = Number(item.stock);
-      return !Number.isFinite(stock) || stock > 0;
-    }));
+    setSobremesas(Array.isArray(data) ? data : []);
+  }
+
+  async function fecharComoVendido(item) {
+    if (!window.confirm(`Confirmar que ${item.identificacao || "esta sobremesa"} foi totalmente vendida?`)) return;
+
+    const { error } = await supabase.rpc("fechar_alerta_sobremesa", {
+      p_id: item.id,
+      p_destino: "vendido",
+      p_quantidade_descartada: null
+    });
+
+    if (error) {
+      console.error(error);
+      alert("Não foi possível fechar o alerta como vendido.");
+      return;
+    }
+
+    await carregar();
+  }
+
+  async function fecharComoDescartado(item) {
+    const sugestao =
+      item.stock !== null && item.stock !== undefined && item.stock !== ""
+        ? String(item.stock)
+        : "";
+
+    const resposta = window.prompt(
+      `Quantas unidades de ${item.identificacao || "sobremesa"} foram deitadas fora?`,
+      sugestao
+    );
+    if (resposta === null) return;
+
+    const quantidade = Number(String(resposta).replace(",", "."));
+    if (!Number.isFinite(quantidade) || quantidade < 0) {
+      alert("Indica uma quantidade válida, igual ou superior a zero.");
+      return;
+    }
+
+    if (!window.confirm(`Registar ${quantidade} unidade(s) deitadas fora?`)) return;
+
+    const { error } = await supabase.rpc("fechar_alerta_sobremesa", {
+      p_id: item.id,
+      p_destino: "descartado",
+      p_quantidade_descartada: quantidade
+    });
+
+    if (error) {
+      console.error(error);
+      const msg = String(error.message || "");
+      if (msg.includes("QUANTIDADE_SUPERIOR_AO_STOCK")) {
+        alert("A quantidade deitada fora não pode ser superior ao stock registado.");
+      } else {
+        alert("Não foi possível registar o desperdício.");
+      }
+      return;
+    }
+
+    await carregar();
   }
 
   useEffect(() => {
@@ -141,9 +187,45 @@ export default function AvisoSobremesas() {
                       <span style={{ marginLeft: 8, fontSize: 13 }}>Stock: {item.stock}</span>
                     )}
                   </div>
-                  <strong style={{ color: expirada ? "#a62019" : "#7a5900" }}>
-                    {textoEstado(item.validade, hoje)}
-                  </strong>
+                  <div style={{ display: "grid", gap: 7, justifyItems: "end" }}>
+                    <strong style={{ color: expirada ? "#a62019" : "#7a5900" }}>
+                      {textoEstado(item.validade, hoje)}
+                    </strong>
+                    <div style={{ display: "flex", gap: 7, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        onClick={() => fecharComoVendido(item)}
+                        style={{
+                          minHeight: 36,
+                          padding: "7px 10px",
+                          borderRadius: 9,
+                          border: "1px solid #536b45",
+                          background: "#536b45",
+                          color: "white",
+                          fontWeight: 750,
+                          cursor: "pointer"
+                        }}
+                      >
+                        ✅ Tudo vendido
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fecharComoDescartado(item)}
+                        style={{
+                          minHeight: 36,
+                          padding: "7px 10px",
+                          borderRadius: 9,
+                          border: "1px solid #b42318",
+                          background: "white",
+                          color: "#b42318",
+                          fontWeight: 750,
+                          cursor: "pointer"
+                        }}
+                      >
+                        🗑️ Deitado fora
+                      </button>
+                    </div>
+                  </div>
                 </div>
               );
             })}
