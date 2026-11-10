@@ -93,12 +93,14 @@ export default function RegistosHACCPGerente(){
       new Date(r.validade+"T00:00:00").toLocaleDateString("pt-PT"),
       r.quantidade_unidades??"—",
       r.stock??"—",
-      r.responsavel||""
+      r.responsavel||"",
+      r.destino_final==="vendido" ? "Tudo vendido" : r.destino_final==="descartado" ? "Deitado fora" : "—",
+      r.quantidade_descartada??"—"
     ]);
 
     autoTable(doc,{
       startY:24,
-      head:[["Identificação","Preparação","Validade","Quantidade","Stock","Responsável"]],
+      head:[["Identificação","Preparação","Validade","Quantidade","Stock","Responsável","Destino final","Qtd. descartada"]],
       body:rows,
       styles:{fontSize:9,cellPadding:3},
       headStyles:{fontStyle:"bold"}
@@ -153,6 +155,7 @@ export default function RegistosHACCPGerente(){
         <thead><tr>
           <th style={styles.th}>Identificação</th><th style={styles.th}>Preparação</th><th style={styles.th}>Validade</th>
           <th style={styles.th}>Quantidade</th><th style={styles.th}>Stock</th><th style={styles.th}>Responsável</th>
+          <th style={styles.th}>Destino final</th><th style={styles.th}>Qtd. descartada</th>
         </tr></thead>
         <tbody>
           {sobremesas.map(r=><tr key={r.id}>
@@ -162,8 +165,10 @@ export default function RegistosHACCPGerente(){
             <td style={styles.td}>{r.quantidade_unidades??"—"}</td>
             <td style={styles.td}>{r.stock??"—"}</td>
             <td style={styles.td}>{r.responsavel}</td>
+            <td style={styles.td}>{r.destino_final==="vendido" ? "Tudo vendido" : r.destino_final==="descartado" ? "Deitado fora" : "—"}</td>
+            <td style={styles.td}>{r.quantidade_descartada??"—"}</td>
           </tr>)}
-          {!sobremesas.length&&<tr><td style={styles.td} colSpan={6}>Ainda não existem registos.</td></tr>}
+          {!sobremesas.length&&<tr><td style={styles.td} colSpan={8}>Ainda não existem registos.</td></tr>}
         </tbody>
       </table>
       </div>
