@@ -349,7 +349,19 @@ export default function Gerente({ onLogout }) {
     setLinhasFaturaEntrada([]);
     try {
       const { lerFotografias } = await import("./invoiceOcr");
-      const linhas = await lerFotografias(fotografiasEntrada, produtos, setProgressoFaturaEntrada);
+      const codigosLeitura = produtos
+        .map(produto => ({
+          produto_id: produto.id,
+          fornecedor: produto.procedencia || "",
+          codigo_artigo: codigosFornecedor[chaveCodigo(produto.id, produto.procedencia)] || ""
+        }))
+        .filter(item => item.codigo_artigo);
+      const linhas = await lerFotografias(
+        fotografiasEntrada,
+        produtos,
+        setProgressoFaturaEntrada,
+        codigosLeitura
+      );
       setLinhasFaturaEntrada(linhas.map(linha => ({
         ...linha,
         precoFatura:
