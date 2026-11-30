@@ -141,6 +141,13 @@ export default function Chef({ onLogout }) {
   );
   const [aGuardarInventario, setAGuardarInventario] = useState(false);
 
+  function precoUnitarioGuardado(nomeProduto) {
+    const produto = produtos.find(p => p.nome === nomeProduto);
+    if (!produto) return "";
+    const preco = Number(produto.preco_unit);
+    return Number.isFinite(preco) ? String(preco) : "";
+  }
+
   useEffect(() => {
     carregarStock();
 
@@ -372,7 +379,13 @@ export default function Chef({ onLogout }) {
     try {
       const { lerFotografias } = await import("./invoiceOcr");
       const linhas = await lerFotografias(fotografias, produtos, setProgresso);
-      setLinhasFatura(linhas);
+      setLinhasFatura(linhas.map(linha => ({
+        ...linha,
+        precoFatura:
+          linha.precoFatura !== "" && linha.precoFatura !== null && linha.precoFatura !== undefined
+            ? linha.precoFatura
+            : precoUnitarioGuardado(linha.produto)
+      })));
       if (!linhas.length) alert("Não foi possível identificar linhas de produtos. Podes adicioná-los manualmente.");
     } catch (error) {
       console.error(error);
@@ -383,7 +396,13 @@ export default function Chef({ onLogout }) {
   }
 
   function atualizarLinhaFatura(id, campo, valor) {
-    setLinhasFatura(linhas => linhas.map(linha => linha.id === id ? { ...linha, [campo]: valor } : linha));
+    setLinhasFatura(linhas => linhas.map(linha => {
+      if (linha.id !== id) return linha;
+      if (campo === "produto") {
+        return { ...linha, produto: valor, precoFatura: precoUnitarioGuardado(valor) };
+      }
+      return { ...linha, [campo]: valor };
+    }));
   }
 
   function validarLinhasFatura() {
@@ -780,11 +799,28 @@ export default function Chef({ onLogout }) {
             <CabecalhoArea titulo="Registar entrada" />
             <section style={estilos.card}>
               <h3 style={{ marginTop: 0 }}>Adicionar manualmente</h3>
-              <AtalhosProdutos selecionar={nome => setEntradaManual(atual => ({ ...atual, produto: nome }))} />
+              <AtalhosProdutos selecionar={nome => setEntradaManual(atual => ({
+                ...atual,
+                produto: nome,
+                precoUnit: precoUnitarioGuardado(nome)
+              }))} />
               <form style={estilos.formLinha} onSubmit={adicionarEntradaManual}>
-                <label><span style={estilos.etiqueta}>Produto</span><SeletorProduto produtos={produtos} id="entrada-produto" value={entradaManual.produto} onChange={e => setEntradaManual({ ...entradaManual, produto: e.target.value })} /></label>
+                <label><span style={estilos.etiqueta}>Produto</span><SeletorProduto produtos={produtos} id="entrada-produto" value={entradaManual.produto} onChange={e => {
+                  const produto = e.target.value;
+                  setEntradaManual(atual => ({
+                    ...atual,
+                    produto,
+                    precoUnit: precoUnitarioGuardado(produto)
+                  }));
+                }} /></label>
                 <label><span style={estilos.etiqueta}>Quantidade</span><input style={estilos.input} type="number" inputMode="decimal" min="0.001" step="0.001" value={entradaManual.quantidade} onChange={e => setEntradaManual({ ...entradaManual, quantidade: e.target.value })} required /></label>
-                <label><span style={estilos.etiqueta}>Valor unitário (€)</span><input style={estilos.input} type="number" inputMode="decimal" min="0" step="0.0001" value={entradaManual.precoUnit} onChange={e => setEntradaManual({ ...entradaManual, precoUnit: e.target.value })} placeholder="Opcional" /></label>
+                <label><span style={estilos.etiqueta}>Valor unitário (€)</span><input style={estilos.input} type="number" inputMode="decimal" min="0" step="0.0001" value={entradaManual.precoUnit} onChange={e => setEntradaManual({ ...entradaManual, precoUnit: e.target.value })} placeholder="Opcional" />
+                  {entradaManual.produto && precoUnitarioGuardado(entradaManual.produto) !== "" && (
+                    <span style={{ ...estilos.subtitulo, display: "block", marginTop: 4 }}>
+                      Preço guardado: <strong>{Number(precoUnitarioGuardado(entradaManual.produto)).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })}</strong>. Podes alterar se nesta entrada for diferente.
+                    </span>
+                  )}
+                </label>
                 <label><span style={estilos.etiqueta}>N.º artigo</span><input style={estilos.input} type="text" value={entradaManual.codigoArtigo} onChange={e => setEntradaManual({ ...entradaManual, codigoArtigo: e.target.value })} placeholder="Código do fornecedor" /></label>
                 <button
                   type="button"
