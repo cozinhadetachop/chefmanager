@@ -9,6 +9,48 @@ function normalizar(texto) {
     .trim();
 }
 
+function normalizarCodigo(valor) {
+  return String(valor || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function extrairCodigosDaLinha(linha) {
+  return String(linha || "")
+    .split(/\s+/)
+    .map(token => token.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.,\/-]+$/g, ""))
+    .filter(Boolean)
+    .map(original => ({ original, normalizado: normalizarCodigo(original) }))
+    .filter(item => item.normalizado.length >= 4);
+}
+
+function encontrarProdutoPorCodigo(linha, produtos, codigosArtigo) {
+  if (!Array.isArray(codigosArtigo) || !codigosArtigo.length) return null;
+
+  const candidatosLinha = extrairCodigosDaLinha(linha);
+  if (!candidatosLinha.length) return null;
+
+  const mapa = new Map(
+    codigosArtigo
+      .map(item => [normalizarCodigo(item.codigo_artigo), item])
+      .filter(([codigo]) => codigo.length >= 4)
+  );
+
+  for (const candidato of candidatosLinha) {
+    const correspondencia = mapa.get(candidato.normalizado);
+    if (!correspondencia) continue;
+    const produto = produtos.find(p => p.id === correspondencia.produto_id);
+    if (produto) {
+      return {
+        produto,
+        codigoArtigo: correspondencia.codigo_artigo
+      };
+    }
+  }
+
+  return null;
+}
+
 function numero(valor) {
   const n = Number(String(valor).replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(n) ? n : null;
@@ -72,7 +114,7 @@ function pareceCabecalho(linha) {
   ].some(termo => texto.includes(termo));
 }
 
-export function interpretarTextoFatura(texto, produtos, foto) {
+export function interpretarTextoFatura(texto, produtos, foto, codigosArtigo = []) {
   const linhasTexto = String(texto || "")
     .split(/\r?\n/)
     .map(linha => linha.replace(/\s+/g, " ").trim());
@@ -84,7 +126,8 @@ export function interpretarTextoFatura(texto, produtos, foto) {
     .filter(linha => linha.length >= 4 && /[a-záàâãéêíóôõúç]/i.test(linha) && /\d/.test(linha))
     .filter(linha => !pareceCabecalho(linha) && !/\bdep[oó]sito\s*sdr\b/i.test(linha))
     .map((linha, indice) => {
-      const produto = encontrarProduto(linha, produtos);
+      const porCodigo = encontrarProdutoPorCodigo(linha, produtos, codigosArtigo);
+      const produto = porCodigo?.produto || encontrarProduto(linha, produtos);
       // As faturas com colunas Vol / Qt.Vol / Qt.Total repetem a unidade.
       // A última quantidade acompanhada de unidade é a quantidade total;
       // os números que se seguem são preços, IVA e outros valores.
@@ -111,6 +154,7 @@ export function interpretarTextoFatura(texto, produtos, foto) {
         foto,
         descricao: depositoConfirma ? `${linha} · ${packs} packs × 24 garrafas` : linha,
         produto: produto?.nome || "",
+        codigoArtigo: porCodigo?.codigoArtigo || "",
         quantidade,
         precoFatura,
         ignorar: false
@@ -147,7 +191,7 @@ async function prepararImagem(ficheiro, graus) {
   }
 }
 
-async function lerAguaEmColunas(ficheiro, worker, produtos, foto) {
+async function lerAguaEmColunas(ficheiro, worker, produtos, foto, codigosArtigo = []) {
   const lerColuna = async (graus, inicioX, fimX) => {
     const imagem = await prepararImagem(ficheiro, graus);
     const recorte = document.createElement("canvas");
@@ -173,7 +217,8 @@ async function lerAguaEmColunas(ficheiro, worker, produtos, foto) {
   const depositoConfirma = /depo/i.test(nomes) && valores.length === 2
     && valores[0].quantidade > 0 && valores[1].quantidade === valores[0].quantidade * 24;
   const preco = depositoConfirma ? numeros.slice(valores[0].fim).match(/\b\d+[.,]\d{2}\b/) : null;
-  const produto = encontrarProduto(linhaAgua, produtos);
+  const porCodigo = encontrarProdutoPorCodigo(linhaAgua, produtos, codigosArtigo);
+  const produto = porCodigo?.produto || encontrarProduto(linhaAgua, produtos);
   // Se o OCR não confirmar ambos os números, mostra a água para revisão.
   // O valor SDR nunca gera uma linha de stock.
   return [{
@@ -183,13 +228,14 @@ async function lerAguaEmColunas(ficheiro, worker, produtos, foto) {
       ? `${linhaAgua.trim()} · ${valores[0].quantidade} packs × 24 garrafas (depósito SDR conferido)`
       : `${linhaAgua.trim()} · Confirma a quantidade de garrafas na fatura`,
     produto: produto && /agua serrana/.test(normalizar(produto.nome)) ? produto.nome : "",
+    codigoArtigo: porCodigo?.codigoArtigo || "",
     quantidade: depositoConfirma ? valores[1].quantidade : "",
     precoFatura: preco ? Math.round(numero(preco[0]) / 24 * 10000) / 10000 : "",
     ignorar: false
   }];
 }
 
-export async function lerFotografias(ficheiros, produtos, onProgress) {
+export async function lerFotografias(ficheiros, produtos, onProgress, codigosArtigo = []) {
   const resultados = [];
   let fotoAtual = 0;
   const worker = await createWorker("por", undefined, {
@@ -210,7 +256,7 @@ export async function lerFotografias(ficheiros, produtos, onProgress) {
       for (const [tentativa, graus] of [0, 90, 270].entries()) {
         const imagem = await prepararImagem(ficheiros[i], graus);
         const { data } = await worker.recognize(imagem);
-        const linhas = interpretarTextoFatura(data.text, produtos, i + 1);
+        const linhas = interpretarTextoFatura(data.text, produtos, i + 1, codigosArtigo);
         const linhasComQuantidade = linhas.filter(linha => linha.quantidade !== "");
         const pontuacao = lista => lista.filter(linha => linha.quantidade !== "" && linha.precoFatura !== "").length * 10
           + lista.filter(linha => linha.produto).length * 2 + lista.length;
@@ -223,7 +269,7 @@ export async function lerFotografias(ficheiros, produtos, onProgress) {
       }
       if (!melhor.some(linha => /agua serrana/.test(normalizar(linha.produto))
         && linha.quantidade !== "")) {
-        const aguaEmColunas = await lerAguaEmColunas(ficheiros[i], worker, produtos, i + 1);
+        const aguaEmColunas = await lerAguaEmColunas(ficheiros[i], worker, produtos, i + 1, codigosArtigo);
         if (aguaEmColunas.length) melhor = [...melhor.filter(linha =>
           !/agua serrana/.test(normalizar(linha.produto || linha.descricao))), ...aguaEmColunas];
       }
