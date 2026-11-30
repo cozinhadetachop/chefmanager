@@ -205,6 +205,10 @@ export default function Gerente({ onLogout }) {
   const [rascunhoInventarioGuardadoEm, setRascunhoInventarioGuardadoEm] = useState(
     () => rascunhoInventarioInicial?.guardadoEm || ""
   );
+  const [fotografiaInventario, setFotografiaInventario] = useState(null);
+  const [linhasInventarioFoto, setLinhasInventarioFoto] = useState([]);
+  const [aLerInventarioFoto, setALerInventarioFoto] = useState(false);
+  const [progressoInventarioFoto, setProgressoInventarioFoto] = useState(0);
 
   /* ===== FILTROS (INTERVALO) ===== */
   const [filtroEntradaDe, setFiltroEntradaDe] = useState("");
@@ -623,6 +627,9 @@ export default function Gerente({ onLogout }) {
     apagarRascunhoInventarioGerente();
     setInventarioEdicao({});
     setInventarioColar("");
+    setFotografiaInventario(null);
+    setLinhasInventarioFoto([]);
+    setProgressoInventarioFoto(0);
     setMotivoInventario("");
     setInventarioFiltro("");
     setModoInventarioMensal(false);
@@ -765,6 +772,68 @@ export default function Gerente({ onLogout }) {
 
   function fecharInventarioMensal() {
     setModoInventarioMensal(false);
+  }
+
+  function selecionarFotografiaInventario(event) {
+    const ficheiro = event.target.files?.[0] || null;
+    setFotografiaInventario(ficheiro);
+    setLinhasInventarioFoto([]);
+    setProgressoInventarioFoto(0);
+    event.target.value = "";
+  }
+
+  async function lerFotografiaInventario() {
+    if (!fotografiaInventario) return alert("Seleciona primeiro uma fotografia da folha de inventário.");
+
+    setALerInventarioFoto(true);
+    setProgressoInventarioFoto(0);
+    setLinhasInventarioFoto([]);
+
+    try {
+      const { lerFolhaInventario } = await import("./inventorySheetOcr");
+      const linhas = await lerFolhaInventario(
+        fotografiaInventario,
+        produtos,
+        setProgressoInventarioFoto
+      );
+      setLinhasInventarioFoto(linhas);
+      if (!linhas.length) {
+        alert("Não consegui reconhecer produtos e quantidades com segurança. Tenta uma fotografia mais direita e nítida.");
+      }
+    } catch (error) {
+      console.error(error);
+      alert("Não foi possível ler esta folha de inventário.");
+    } finally {
+      setALerInventarioFoto(false);
+    }
+  }
+
+  function atualizarLinhaInventarioFoto(id, campo, valor) {
+    setLinhasInventarioFoto(linhas =>
+      linhas.map(linha => linha.id === id ? { ...linha, [campo]: valor } : linha)
+    );
+  }
+
+  function aplicarLinhasInventarioFoto() {
+    const validas = linhasInventarioFoto.filter(linha => {
+      const qtd = Number(String(linha.quantidade ?? "").replace(",", "."));
+      return linha.produto && Number.isFinite(qtd) && qtd >= 0;
+    });
+
+    if (!validas.length) return alert("Não existem linhas válidas para aplicar.");
+
+    setInventarioEdicao(prev => {
+      const next = { ...prev };
+      validas.forEach(linha => {
+        next[linha.produto] = String(linha.quantidade).replace(".", ",");
+      });
+      return next;
+    });
+
+    if (!motivoInventario.trim()) setMotivoInventario("Inventário semanal por fotografia");
+    setLinhasInventarioFoto([]);
+    setFotografiaInventario(null);
+    setProgressoInventarioFoto(0);
   }
 
   function parseInventarioTexto(texto) {
@@ -932,6 +1001,9 @@ export default function Gerente({ onLogout }) {
     apagarRascunhoInventarioGerente();
     setInventarioEdicao({});
     setInventarioColar("");
+    setFotografiaInventario(null);
+    setLinhasInventarioFoto([]);
+    setProgressoInventarioFoto(0);
     setModoInventarioMensal(false);
     setMotivoInventario("");
   }
@@ -1436,6 +1508,108 @@ export default function Gerente({ onLogout }) {
               {rascunhoInventarioGuardadoEm
                 ? ` · última gravação às ${new Date(rascunhoInventarioGuardadoEm).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}`
                 : ""}
+            </div>
+
+            <div style={{ marginBottom: 14, padding: 14, border: "1px solid #d8e2d2", borderRadius: 12, background: "#fbfcfa" }}>
+              <strong>📷 Ler folha de inventário</strong>
+              <p style={{ margin: "6px 0 10px", fontSize: 13, opacity: .78 }}>
+                Fotografa a folha semanal. A aplicação tenta reconhecer produto e quantidade e mostra sempre uma lista para validação antes de aplicar.
+              </p>
+
+              <input type="file" accept="image/*" capture="environment" onChange={selecionarFotografiaInventario} />
+
+              {fotografiaInventario && (
+                <div style={{ marginTop: 8, fontSize: 13 }}>
+                  Fotografia selecionada: <strong>{fotografiaInventario.name}</strong>
+                </div>
+              )}
+
+              {fotografiaInventario && (
+                <button
+                  type="button"
+                  style={{ ...styles.button, marginTop: 10 }}
+                  disabled={aLerInventarioFoto}
+                  onClick={lerFotografiaInventario}
+                >
+                  {aLerInventarioFoto ? `A ler… ${Math.round(progressoInventarioFoto * 100)}%` : "🔎 Ler fotografia"}
+                </button>
+              )}
+
+              {aLerInventarioFoto && (
+                <progress style={{ width: "100%", marginTop: 10 }} max="1" value={progressoInventarioFoto} />
+              )}
+
+              {!!linhasInventarioFoto.length && (
+                <div style={{ marginTop: 14 }}>
+                  <div style={{ marginBottom: 8, fontWeight: 700 }}>
+                    Confirma os valores reconhecidos antes de aplicar:
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={styles.table}>
+                      <thead>
+                        <tr>
+                          <th style={styles.th}>Produto</th>
+                          <th style={styles.th}>Unidade</th>
+                          <th style={styles.th}>Quantidade lida</th>
+                          <th style={styles.th}>Remover</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {linhasInventarioFoto.map(linha => (
+                          <tr key={linha.id} style={linha.confianca < .72 ? { background: "#fff8e1" } : undefined}>
+                            <td style={styles.td}>
+                              <select
+                                style={{ ...styles.input, minWidth: 220 }}
+                                value={linha.produto}
+                                onChange={e => atualizarLinhaInventarioFoto(linha.id, "produto", e.target.value)}
+                              >
+                                <option value="">Selecionar produto…</option>
+                                {produtos
+                                  .slice()
+                                  .sort((a,b)=>(a.nome||"").localeCompare(b.nome||"","pt-PT"))
+                                  .map(p => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                              </select>
+                              {linha.confianca < .72 && (
+                                <div style={{ fontSize: 11, color: "#7a5900", marginTop: 3 }}>⚠ Confirmar esta linha</div>
+                              )}
+                            </td>
+                            <td style={styles.td}>{produtos.find(p => p.nome === linha.produto)?.unidade || linha.unidade || ""}</td>
+                            <td style={styles.td}>
+                              <input
+                                style={{ ...styles.input, width: 120 }}
+                                type="number"
+                                min="0"
+                                step="0.001"
+                                value={linha.quantidade}
+                                onChange={e => atualizarLinhaInventarioFoto(linha.id, "quantidade", e.target.value)}
+                              />
+                            </td>
+                            <td style={styles.td}>
+                              <button
+                                type="button"
+                                style={{ ...styles.button, ...styles.secondary }}
+                                onClick={() => setLinhasInventarioFoto(lista => lista.filter(item => item.id !== linha.id))}
+                              >
+                                Retirar
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <button
+                    type="button"
+                    style={{ ...styles.button, width: "100%", marginTop: 10 }}
+                    onClick={aplicarLinhasInventarioFoto}
+                  >
+                    ✅ Aplicar à lista provisória do inventário
+                  </button>
+                  <p style={{ margin: "8px 0 0", fontSize: 12, opacity: .72 }}>
+                    Só os produtos desta lista serão preenchidos. Produtos não reconhecidos permanecem inalterados.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: 8 }}>
