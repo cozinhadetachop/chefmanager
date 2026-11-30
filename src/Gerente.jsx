@@ -243,6 +243,12 @@ export default function Gerente({ onLogout }) {
     if (!fornecedor) return "";
     return String(codigosFornecedor[chaveCodigo(produto.id, fornecedor)] || "");
   }
+  function precoUnitarioGuardado(nomeProduto) {
+    const produto = produtos.find(p => p.nome === nomeProduto);
+    if (!produto) return "";
+    const preco = Number(produto.preco_unit);
+    return Number.isFinite(preco) ? String(preco) : "";
+  }
   function adicionarEntradaProvisoria(item) {
     setEntradasProvisorias(lista => {
       const existente = lista.find(linha => linha.produto === item.produto);
@@ -346,6 +352,10 @@ export default function Gerente({ onLogout }) {
       const linhas = await lerFotografias(fotografiasEntrada, produtos, setProgressoFaturaEntrada);
       setLinhasFaturaEntrada(linhas.map(linha => ({
         ...linha,
+        precoFatura:
+          linha.precoFatura !== "" && linha.precoFatura !== null && linha.precoFatura !== undefined
+            ? linha.precoFatura
+            : precoUnitarioGuardado(linha.produto),
         codigoArtigo: linha.codigoArtigo || codigoArtigoGuardado(linha.produto)
       })));
       if (!linhas.length) alert("Não foi possível identificar linhas de produtos. Podes continuar com a entrada manual.");
@@ -361,7 +371,12 @@ export default function Gerente({ onLogout }) {
     setLinhasFaturaEntrada(linhas => linhas.map(linha => {
       if (linha.id !== id) return linha;
       if (campo === "produto") {
-        return { ...linha, produto: valor, codigoArtigo: codigoArtigoGuardado(valor) };
+        return {
+          ...linha,
+          produto: valor,
+          precoFatura: precoUnitarioGuardado(valor),
+          codigoArtigo: codigoArtigoGuardado(valor)
+        };
       }
       return { ...linha, [campo]: valor };
     }));
@@ -1831,6 +1846,7 @@ export default function Gerente({ onLogout }) {
                 setEntradaNova(prev => ({
                   ...prev,
                   produto,
+                  precoUnit: precoUnitarioGuardado(produto),
                   codigoArtigo: codigoArtigoGuardado(produto)
                 }));
               }}
@@ -1851,6 +1867,11 @@ export default function Gerente({ onLogout }) {
           <label>
             <span style={{ display: "block", marginBottom: 5, fontSize: 13, fontWeight: 700 }}>Valor unitário (€)</span>
             <input style={styles.input} type="number" inputMode="decimal" min="0" step="0.0001" value={entradaNova.precoUnit} onChange={e => setEntradaNova({ ...entradaNova, precoUnit: e.target.value })} placeholder="Opcional" />
+            {entradaNova.produto && precoUnitarioGuardado(entradaNova.produto) !== "" && (
+              <div style={{ fontSize: 12, opacity: .72, marginTop: 4 }}>
+                Preço guardado: <strong>{Number(precoUnitarioGuardado(entradaNova.produto)).toLocaleString("pt-PT", { style: "currency", currency: "EUR" })}</strong>. Podes alterar se nesta entrada for diferente.
+              </div>
+            )}
           </label>
 
           <label>
