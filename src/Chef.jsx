@@ -378,7 +378,14 @@ export default function Chef({ onLogout }) {
     setLinhasFatura([]);
     try {
       const { lerFotografias } = await import("./invoiceOcr");
-      const linhas = await lerFotografias(fotografias, produtos, setProgresso);
+      const { data: codigos, error: erroCodigos } = await supabase.rpc("codigos_artigo_para_leitura");
+      if (erroCodigos) throw erroCodigos;
+      const linhas = await lerFotografias(
+        fotografias,
+        produtos,
+        setProgresso,
+        Array.isArray(codigos) ? codigos : []
+      );
       setLinhasFatura(linhas.map(linha => ({
         ...linha,
         precoFatura:
