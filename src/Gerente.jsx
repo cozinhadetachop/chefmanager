@@ -1114,6 +1114,73 @@ export default function Gerente({ onLogout }) {
     doc.save("stock_ajustado.pdf");
   }
 
+  function exportPDFInventarioFornecedor(fornecedor) {
+    const lista = (produtosPorProcedencia[fornecedor] || [])
+      .slice()
+      .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-PT"));
+
+    if (!lista.length) return alert("Este fornecedor não tem produtos para exportar.");
+
+    const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+    doc.setFontSize(15);
+    doc.text("Inventário por fornecedor", 40, 38);
+
+    doc.setFontSize(11);
+    doc.text(`Fornecedor: ${fornecedor}`, 40, 58);
+    doc.setFontSize(9);
+    doc.text(`Gerado em: ${new Date().toLocaleString("pt-PT")}`, 40, 75);
+
+    const rows = lista.map(p => {
+      const stock = Number(inventarioAjustado[p.nome] || 0);
+      const preco = Number(p.preco_unit || 0);
+      const valor = stock * preco;
+      const codigo = codigosFornecedor[chaveCodigo(p.id, p.procedencia)] || "";
+
+      return [
+        p.nome || "",
+        p.unidade || "",
+        codigo || "—",
+        fmtNum(stock, 3),
+        `${preco.toFixed(2)} €`,
+        `${valor.toFixed(2)} €`
+      ];
+    });
+
+    autoTable(doc, {
+      startY: 90,
+      head: [["Produto", "Unidade", "Código artigo", "Stock atual", "Preço unit.", "Valor stock"]],
+      body: rows,
+      styles: { fontSize: 9, cellPadding: 4 },
+      headStyles: { fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 250 },
+        2: { cellWidth: 110 },
+        3: { halign: "right" },
+        4: { halign: "right" },
+        5: { halign: "right" }
+      }
+    });
+
+    const total = lista.reduce((acc, p) => {
+      const stock = Number(inventarioAjustado[p.nome] || 0);
+      const preco = Number(p.preco_unit || 0);
+      return acc + stock * preco;
+    }, 0);
+
+    const finalY = (doc.lastAutoTable?.finalY || 90) + 22;
+    doc.setFontSize(12);
+    doc.text(`Total do stock deste fornecedor: ${total.toFixed(2)} €`, 40, finalY);
+
+    const nomeFicheiro = String(fornecedor || "fornecedor")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .toLowerCase();
+
+    doc.save(`inventario_${nomeFicheiro || "fornecedor"}_com_precos.pdf`);
+  }
+
   /* ✅ AGRUPAR PRODUTOS POR PROCEDÊNCIA (COLAPSÁVEL) */
   const produtosPorProcedencia = useMemo(() => {
     const map = {};
@@ -2014,14 +2081,27 @@ export default function Gerente({ onLogout }) {
 
         return (
           <div key={proc} style={styles.card}>
-            <button type="button" className="operacao-group" aria-expanded={aberta}
-              onClick={() => toggleProcedencia(proc)}
-            >
-              <span>{aberta ? "▼" : "▶"} {proc}</span>
-              <span style={{ fontWeight: "normal" }}>
-                {listaFiltrada.length}/{listaTotal.length}
-              </span>
-            </button>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="operacao-group"
+                aria-expanded={aberta}
+                onClick={() => toggleProcedencia(proc)}
+                style={{ flex: "1 1 320px" }}
+              >
+                <span>{aberta ? "▼" : "▶"} {proc}</span>
+                <span style={{ fontWeight: "normal" }}>
+                  {listaFiltrada.length}/{listaTotal.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                style={{ ...styles.button, ...styles.secondary, minHeight: 40 }}
+                onClick={() => exportPDFInventarioFornecedor(proc)}
+              >
+                📄 Inventário com preços
+              </button>
+            </div>
 
             {aberta && (
               <div className="operacao-table-scroll" style={{ marginTop: 8 }}>
