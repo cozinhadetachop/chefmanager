@@ -56,15 +56,19 @@ function pontuarProduto(linha, produto) {
 function encontrarProduto(linha, produtos) {
   const candidatos=(produtos||[])
     .map(produto=>({produto,score:pontuarProduto(linha,produto)}))
-    .filter(x=>x.score>=0.48)
+    .filter(x=>x.score>=0.38)
     .sort((a,b)=>b.score-a.score);
 
   if(!candidatos.length) return {produto:null,confianca:0};
   const primeiro=candidatos[0];
   const segundo=candidatos[1];
   const margem=segundo?primeiro.score-segundo.score:primeiro.score;
-  const seguro=primeiro.score>=0.78 || (primeiro.score>=0.62 && margem>=0.10);
-  return {produto:seguro?primeiro.produto:null,confianca:primeiro.score,sugestoes:candidatos.slice(0,3).map(x=>x.produto.nome)};
+  const seguro=primeiro.score>=0.72 || (primeiro.score>=0.55 && margem>=0.08);
+  return {
+    produto: seguro ? primeiro.produto : primeiro.produto,
+    confianca: primeiro.score,
+    sugestoes: candidatos.slice(0,3).map(x=>x.produto.nome)
+  };
 }
 
 function numeroQuantidade(texto) {
@@ -156,10 +160,53 @@ export async function lerFolhaInventario(ficheiro,produtos,onProgress) {
   });
 
   try {
-    await worker.setParameters({tessedit_pageseg_mode:"6"});
     const imagem=await prepararImagem(ficheiro);
-    const {data}=await worker.recognize(imagem);
-    return interpretar(data.text,produtos);
+    const resultados=[];
+    const vistos=new Set();
+
+    // A folha semanal está organizada em 4 blocos verticais independentes.
+    // Lemos cada bloco separadamente para evitar que o OCR misture linhas entre colunas.
+    const margens = [
+      [0.02, 0.255],
+      [0.245, 0.505],
+      [0.495, 0.755],
+      [0.745, 0.985]
+    ];
+
+    for(let i=0;i<margens.length;i+=1){
+      const [inicio,fim]=margens[i];
+      const recorte=document.createElement("canvas");
+      const x=Math.round(imagem.width*inicio);
+      const y=Math.round(imagem.height*0.055);
+      const largura=Math.round(imagem.width*(fim-inicio));
+      const altura=Math.round(imagem.height*0.88);
+
+      recorte.width=Math.max(1,Math.round(largura*2));
+      recorte.height=Math.max(1,Math.round(altura*2));
+
+      const ctx=recorte.getContext("2d");
+      ctx.fillStyle="white";
+      ctx.fillRect(0,0,recorte.width,recorte.height);
+      ctx.drawImage(imagem,x,y,largura,altura,0,0,recorte.width,recorte.height);
+
+      await worker.setParameters({tessedit_pageseg_mode:"6"});
+      const {data}=await worker.recognize(recorte);
+      const linhas=interpretar(data.text,produtos);
+
+      linhas.forEach(linha=>{
+        if(vistos.has(linha.produto)) return;
+        vistos.add(linha.produto);
+        resultados.push({
+          ...linha,
+          id:`${linha.id}-c${i+1}`,
+          coluna:i+1
+        });
+      });
+
+      onProgress?.((i+1)/margens.length);
+    }
+
+    return resultados.sort((a,b)=>a.coluna-b.coluna || String(a.produto).localeCompare(String(b.produto),"pt-PT"));
   } finally {
     await worker.terminate();
   }
