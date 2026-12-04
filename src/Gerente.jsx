@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
 import SaidasRapidas from "./SaidasRapidas";
 import SegurancaAlimentarGerente from "./SegurancaAlimentarGerente";
@@ -208,6 +208,8 @@ export default function Gerente({ onLogout }) {
   const [fotografiaInventario, setFotografiaInventario] = useState(null);
   const [linhasInventarioFoto, setLinhasInventarioFoto] = useState([]);
   const [aLerInventarioFoto, setALerInventarioFoto] = useState(false);
+  const camaraInventarioRef = useRef(null);
+  const galeriaInventarioRef = useRef(null);
   const [progressoInventarioFoto, setProgressoInventarioFoto] = useState(0);
 
   /* ===== FILTROS (INTERVALO) ===== */
@@ -775,11 +777,13 @@ export default function Gerente({ onLogout }) {
   }
 
   function selecionarFotografiaInventario(event) {
-    const ficheiro = event.target.files?.[0] || null;
+    const ficheiro = event.currentTarget.files?.[0];
+    if (!ficheiro) return;
+
     setFotografiaInventario(ficheiro);
     setLinhasInventarioFoto([]);
     setProgressoInventarioFoto(0);
-    event.target.value = "";
+    event.currentTarget.value = "";
   }
 
   async function lerFotografiaInventario() {
@@ -1513,10 +1517,44 @@ export default function Gerente({ onLogout }) {
             <div style={{ marginBottom: 14, padding: 14, border: "1px solid #d8e2d2", borderRadius: 12, background: "#fbfcfa" }}>
               <strong>📷 Ler folha de inventário</strong>
               <p style={{ margin: "6px 0 10px", fontSize: 13, opacity: .78 }}>
-                Fotografa a folha semanal. A aplicação tenta reconhecer produto e quantidade e mostra sempre uma lista para validação antes de aplicar.
+                Tira uma fotografia da folha semanal ou escolhe uma que já tens guardada. Confirma os produtos e as quantidades na pré-visualização antes de aplicar.
               </p>
 
-              <input type="file" accept="image/*" capture="environment" onChange={selecionarFotografiaInventario} />
+              <input
+                ref={camaraInventarioRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                disabled={aLerInventarioFoto}
+                onChange={selecionarFotografiaInventario}
+              />
+              <input
+                ref={galeriaInventarioRef}
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={aLerInventarioFoto}
+                onChange={selecionarFotografiaInventario}
+              />
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <button
+                  type="button"
+                  style={styles.button}
+                  disabled={aLerInventarioFoto}
+                  onClick={() => camaraInventarioRef.current?.click()}
+                >
+                  Tirar fotografia
+                </button>
+                <button
+                  type="button"
+                  style={{ ...styles.button, ...styles.secondary }}
+                  disabled={aLerInventarioFoto}
+                  onClick={() => galeriaInventarioRef.current?.click()}
+                >
+                  Escolher das Fotografias
+                </button>
+              </div>
 
               {fotografiaInventario && (
                 <div style={{ marginTop: 8, fontSize: 13 }}>
